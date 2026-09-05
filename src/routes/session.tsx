@@ -433,6 +433,22 @@ function SessionPage() {
             title="Re-presentations"
             empty="No student is marked for re-presentation."
             rows={data?.repeatStudents ?? []}
+            action={(row) => (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 px-2 text-xs"
+                disabled={
+                  stage !== "wheel" ||
+                  spinning ||
+                  presentNow.isPending ||
+                  absent.includes(row.roll_no)
+                }
+                onClick={() => presentNow.mutate(row.roll_no)}
+              >
+                Present now
+              </Button>
+            )}
           />
         </aside>
 
