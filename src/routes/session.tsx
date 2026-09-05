@@ -142,7 +142,6 @@ function SessionPage() {
     setHydrated(true);
     if (data.absentConfirmed) {
       setAbsent(data.absent);
-      setAbsentInput(data.absent.join(", "));
       setStage("wheel");
     }
   }, [data, hydrated]);
