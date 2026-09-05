@@ -30,7 +30,7 @@ import {
 
 import type { ReviewGrade } from "@/lib/review";
 
-import { parseAbsentRolls, resolveCurrentSession } from "@/lib/timetable";
+import { resolveCurrentSession } from "@/lib/timetable";
 
 export const Route = createFileRoute("/session")({
   head: () => ({
@@ -120,7 +120,6 @@ function SessionPage() {
   });
 
   const [stage, setStage] = useState<Stage>("absent");
-  const [absentInput, setAbsentInput] = useState("");
   const [absent, setAbsent] = useState<number[]>([]);
   const [hydrated, setHydrated] = useState(false);
   const [spinning, setSpinning] = useState(false);
@@ -311,7 +310,7 @@ function SessionPage() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-6xl px-5 py-8 sm:px-8">
+    <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-8 sm:py-8">
       <Link
         to="/"
         className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
@@ -319,12 +318,12 @@ function SessionPage() {
         <ArrowLeft className="h-4 w-4" /> Home
       </Link>
 
-      <section className="mt-5 rounded-lg border border-border bg-card p-6 shadow-[var(--shadow-card)]">
+      <section className="mt-5 rounded-lg border border-border bg-card p-4 shadow-[var(--shadow-card)] sm:p-6">
         <SessionMeta entry={entry} now={now} overrideDay={data?.overrideDay ?? null} compact />
       </section>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-[320px_1fr]">
-        <aside className="space-y-6">
+      <div className="mt-6 grid gap-5 md:grid-cols-2 lg:grid-cols-[320px_1fr] lg:gap-6">
+        <aside className="space-y-5 md:order-2 lg:order-none">
           <div className="rounded-lg border border-border bg-card p-4 shadow-[var(--shadow-card)] sm:p-5">
             <h2 className="text-sm font-medium">Absent roll numbers</h2>
             <p className="mt-1 text-xs text-muted-foreground">
@@ -385,7 +384,6 @@ function SessionPage() {
                 <Button
                   className="w-full"
                   onClick={() => {
-                    setAbsentInput(absent.join(", "));
                     setStage("wheel");
                     void persistAbsent({ data: { absent } });
                   }}
@@ -405,7 +403,7 @@ function SessionPage() {
             </div>
           </div>
 
-          <div className="rounded-lg border border-border bg-card p-5 shadow-[var(--shadow-card)]">
+          <div className="rounded-lg border border-border bg-card p-4 shadow-[var(--shadow-card)] sm:p-5">
             <dl className="space-y-3 text-sm">
               <div className="flex items-baseline justify-between">
                 <dt className="text-muted-foreground">Remaining students</dt>
@@ -451,7 +449,7 @@ function SessionPage() {
           />
         </aside>
 
-        <section className="rounded-lg border border-border bg-card p-6 shadow-[var(--shadow-card)]">
+        <section className="rounded-lg border border-border bg-card p-4 shadow-[var(--shadow-card)] sm:p-6 md:order-1 lg:order-none">
           {stage === "absent" ? (
             <p className="py-24 text-center text-sm text-muted-foreground">
               Confirm the absent roll numbers to enable the presentation wheel.
