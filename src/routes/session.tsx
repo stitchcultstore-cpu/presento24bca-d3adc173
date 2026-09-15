@@ -518,12 +518,27 @@ function SessionPage() {
             <DialogTitle>Presentation review</DialogTitle>
           </DialogHeader>
           {selected && (
-            <ReviewForm
-              studentName={selected.name}
-              rollNo={selected.roll_no}
-              submitting={saveReview.isPending}
-              onSubmit={(value) => saveReview.mutate(value)}
-            />
+            <>
+              <ReviewForm
+                studentName={selected.name}
+                rollNo={selected.roll_no}
+                submitting={saveReview.isPending}
+                onSubmit={(value) => saveReview.mutate(value)}
+              />
+              <Button
+                variant="outline"
+                className="w-full"
+                disabled={saveReview.isPending}
+                onClick={() => {
+                  setDurationSeconds(0);
+                  setTimerRunning(true);
+                  setStage("screen");
+                }}
+              >
+                <ArrowLeft className="mr-1.5 h-4 w-4" />
+                Back to timer — restart {selected.name}
+              </Button>
+            </>
           )}
         </DialogContent>
       </Dialog>
