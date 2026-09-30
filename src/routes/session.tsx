@@ -94,12 +94,16 @@ function AbsenteeGrid({
   rolls,
   students,
   absent,
+  presented,
+  repeat,
   disabled,
   onToggle,
 }: {
   rolls: number[];
   students: { roll_no: number; name: string }[];
   absent: number[];
+  presented: Set<number>;
+  repeat: Set<number>;
   disabled: boolean;
   onToggle: (roll: number) => void;
 }) {
@@ -111,20 +115,35 @@ function AbsenteeGrid({
     >
       {rolls.map((r) => {
         const isAbsent = absent.includes(r);
+        const hasPresented = presented.has(r);
+        const needsRepeat = repeat.has(r);
+        // Students who already presented cannot be added to the absent list.
+        const locked = hasPresented && !needsRepeat && !isAbsent;
         const student = students.find((s) => s.roll_no === r);
+        const note = isAbsent
+          ? " · marked absent"
+          : hasPresented
+            ? needsRepeat
+              ? " · already presented, re-presentation pending"
+              : " · already presented"
+            : "";
         return (
           <button
             key={r}
             type="button"
             aria-pressed={isAbsent}
-            disabled={disabled}
-            title={student ? `${r} — ${student.name}` : String(r)}
+            disabled={disabled || locked}
+            title={student ? `${r} — ${student.name}${note}` : `${r}${note}`}
             onClick={() => onToggle(r)}
             className={
               "inline-flex h-9 items-center justify-center rounded-md border text-xs font-medium tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-60 " +
               (isAbsent
                 ? "border-destructive/60 bg-destructive/15 text-destructive"
-                : "border-border bg-background text-foreground hover:border-primary/40 hover:bg-primary/10")
+                : locked
+                  ? "border-border bg-muted text-muted-foreground line-through opacity-60"
+                  : needsRepeat
+                    ? "border-accent/50 bg-accent/10 text-foreground hover:border-accent"
+                    : "border-border bg-background text-foreground hover:border-primary/40 hover:bg-primary/10")
             }
           >
             {r}
@@ -364,12 +383,13 @@ function SessionPage() {
           <div className="rounded-lg border border-border bg-card p-4 shadow-[var(--shadow-card)] sm:p-5">
             <h2 className="text-sm font-medium">Absent roll numbers</h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              Pick each absent roll number from the list.
+              Tap the roll numbers of students who are absent today. Anyone who
+              has already presented is struck out and cannot be marked absent.
             </p>
             <div className="mt-3 space-y-3">
               <div className="flex items-baseline justify-between gap-2">
                 <p className="text-xs text-muted-foreground">
-                  Tap roll numbers to mark them absent; tap again to undo.
+                  Tap a roll number to mark it absent; tap again to undo.
                 </p>
                 {absent.length > 0 ? (
                   <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
@@ -381,6 +401,8 @@ function SessionPage() {
                 rolls={rolls}
                 students={data?.students ?? []}
                 absent={absent}
+                presented={presented}
+                repeat={repeatRolls}
                 disabled={stage !== "absent"}
                 onToggle={(roll) =>
                   setAbsent((prev) =>
@@ -390,6 +412,21 @@ function SessionPage() {
                   )
                 }
               />
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-destructive/60 bg-destructive/15" />
+                  marked absent
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 shrink-0 border border-border bg-muted" />
+                  already presented ({presented.size})
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-accent/50 bg-accent/10" />
+                  needs re-presentation
+                </span>
+              </div>
+
 
               {stage === "absent" ? (
                 <Button
