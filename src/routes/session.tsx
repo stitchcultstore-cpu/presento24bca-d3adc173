@@ -2,18 +2,10 @@ import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, X } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SessionMeta } from "@/components/SessionMeta";
 import { PresentationWheel, type RollState } from "@/components/PresentationWheel";
@@ -94,6 +86,51 @@ function RollList({
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+function AbsenteeGrid({
+  rolls,
+  students,
+  absent,
+  disabled,
+  onToggle,
+}: {
+  rolls: number[];
+  students: { roll_no: number; name: string }[];
+  absent: number[];
+  disabled: boolean;
+  onToggle: (roll: number) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Absent roll numbers"
+      className="grid max-h-64 grid-cols-6 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-8 lg:grid-cols-10"
+    >
+      {rolls.map((r) => {
+        const isAbsent = absent.includes(r);
+        const student = students.find((s) => s.roll_no === r);
+        return (
+          <button
+            key={r}
+            type="button"
+            aria-pressed={isAbsent}
+            disabled={disabled}
+            title={student ? `${r} — ${student.name}` : String(r)}
+            onClick={() => onToggle(r)}
+            className={
+              "inline-flex h-9 items-center justify-center rounded-md border text-xs font-medium tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-60 " +
+              (isAbsent
+                ? "border-destructive/60 bg-destructive/15 text-destructive"
+                : "border-border bg-background text-foreground hover:border-primary/40 hover:bg-primary/10")
+            }
+          >
+            {r}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -330,55 +367,29 @@ function SessionPage() {
               Pick each absent roll number from the list.
             </p>
             <div className="mt-3 space-y-3">
-              <Label htmlFor="absent-select" className="sr-only">
-                Absent roll numbers
-              </Label>
-              <Select
-                value=""
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="text-xs text-muted-foreground">
+                  Tap roll numbers to mark them absent; tap again to undo.
+                </p>
+                {absent.length > 0 ? (
+                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                    {absent.length} marked
+                  </span>
+                ) : null}
+              </div>
+              <AbsenteeGrid
+                rolls={rolls}
+                students={data?.students ?? []}
+                absent={absent}
                 disabled={stage !== "absent"}
-                onValueChange={(v) => {
-                  const roll = Number(v);
+                onToggle={(roll) =>
                   setAbsent((prev) =>
-                    prev.includes(roll) ? prev : [...prev, roll].sort((a, b) => a - b),
-                  );
-                }}
-              >
-                <SelectTrigger id="absent-select" className="w-full">
-                  <SelectValue placeholder="Select a roll number" />
-                </SelectTrigger>
-                <SelectContent className="max-h-72">
-                  {rolls
-                    .filter((r) => !absent.includes(r))
-                    .map((r) => {
-                      const s = (data?.students ?? []).find((x) => x.roll_no === r);
-                      return (
-                        <SelectItem key={r} value={String(r)}>
-                          {r} — {s?.name ?? "Student"}
-                        </SelectItem>
-                      );
-                    })}
-                </SelectContent>
-              </Select>
-
-              {absent.length > 0 ? (
-                <ul className="flex flex-wrap gap-2">
-                  {absent.map((r) => (
-                    <li key={r}>
-                      <button
-                        type="button"
-                        disabled={stage !== "absent"}
-                        onClick={() => setAbsent((prev) => prev.filter((x) => x !== r))}
-                        className="inline-flex items-center gap-1 rounded-full border border-destructive/40 bg-destructive/10 px-2.5 py-1 text-xs font-medium tabular-nums text-destructive disabled:opacity-60"
-                      >
-                        {r}
-                        {stage === "absent" ? <X className="h-3 w-3" /> : null}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-xs text-muted-foreground">Nobody marked absent yet.</p>
-              )}
+                    prev.includes(roll)
+                      ? prev.filter((x) => x !== roll)
+                      : [...prev, roll].sort((a, b) => a - b),
+                  )
+                }
+              />
 
               {stage === "absent" ? (
                 <Button
