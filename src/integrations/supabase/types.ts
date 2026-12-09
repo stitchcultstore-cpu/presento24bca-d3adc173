@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.5"
+    PostgrestVersion: "17.1"
   }
   public: {
     Tables: {
@@ -20,6 +20,7 @@ export type Database = {
           updated_at: string
           value: string | null
         }
+        ComputedFields: never
         Insert: {
           key: string
           updated_at?: string
@@ -39,6 +40,7 @@ export type Database = {
           id: string
           name: string
         }
+        ComputedFields: never
         Insert: {
           code?: string | null
           created_at?: string
@@ -72,6 +74,7 @@ export type Database = {
           teacher: string | null
           topic: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           cycle?: number
@@ -118,6 +121,7 @@ export type Database = {
           resolved: boolean
           roll_no: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -144,6 +148,7 @@ export type Database = {
           roll_no: number
           topic: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -172,6 +177,7 @@ export type Database = {
           id: string
           name: string
         }
+        ComputedFields: never
         Insert: {
           code?: string | null
           created_at?: string
@@ -195,6 +201,7 @@ export type Database = {
           id: string
           name: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           department?: string | null
@@ -223,6 +230,7 @@ export type Database = {
           subject: string
           teacher: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           day_of_week: number
