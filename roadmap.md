@@ -1,0 +1,4 @@
+- [ ] Add Excel topic upload, validation, sample template, topic list, and no-repeat assignment pool.
+- [ ] Replace manual absentee selection with a period-only absent-and-spin-again action.
+- [ ] Add one-minute preparation followed by the two-minute presentation timer.
+- [ ] Verify classroom/admin flows, build status, and commit the completed changes.
