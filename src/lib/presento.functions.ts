@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { GRADE_RATING, REVIEW_GRADES } from "./review";
+import { periodAbsenceSettingKey, takeRandomTopic } from "./presento-rules";
 
 
 const pickSchema = z.object({
@@ -14,6 +15,7 @@ const recordSchema = z.object({
   subject: z.string().max(120).nullable(),
   teacher: z.string().max(120).nullable(),
   period: z.number().int().min(0).max(20).nullable(),
+  topic: z.string().trim().min(1).max(300),
 });
 
 const reviewSchema = z.object({
@@ -30,7 +32,16 @@ const topicSchema = z.object({
   presentation_id: z.string().uuid().nullable().optional(),
 });
 
-const todayKey = () => new Date().toISOString().slice(0, 10);
+function readStringArray(value: string | null | undefined): string[] {
+  try {
+    const parsed: unknown = JSON.parse(value ?? "[]");
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
 
 /** Lets a student type their topic on the spot when it is missing from the roster. */
 export const setStudentTopic = createServerFn({ method: "POST" })
@@ -56,7 +67,11 @@ export const setStudentTopic = createServerFn({ method: "POST" })
 
 
 /** Everything the classroom app needs to render a session. */
-export const getSessionData = createServerFn({ method: "GET" }).handler(async () => {
+export const getSessionData = createServerFn({ method: "GET" })
+  .inputValidator((input: unknown) =>
+    z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).parse(input),
+  )
+  .handler(async ({ data }) => {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
   const [students, timetable, settings, presentations, queue] = await Promise.all([
@@ -81,22 +96,24 @@ export const getSessionData = createServerFn({ method: "GET" }).handler(async ()
     (p) => p.cycle === cycle && p.kind === "original",
   );
 
-  const absentDate = setting("absent_date");
-  const absent =
-    absentDate === todayKey()
-      ? setting("absent_rolls")
-          .split(",")
-          .map((v) => Number(v))
-          .filter((n) => Number.isInteger(n) && n > 0)
-      : [];
+  const absencePrefix = `period_absent_${data.date}_`;
+  const absentByPeriod: Record<string, number[]> = {};
+  for (const row of settings.data ?? []) {
+    if (!row.key.startsWith(absencePrefix)) continue;
+    const period = row.key.slice(absencePrefix.length);
+    if (!/^\d+$/.test(period)) continue;
+    absentByPeriod[period] = (row.value ?? "")
+      .split(",")
+      .map(Number)
+      .filter((roll) => Number.isInteger(roll) && roll > 0);
+  }
 
   return {
     students: roster,
     timetable: timetable.data ?? [],
     cycle,
     overrideDay: Number.isInteger(overrideDay) ? overrideDay : null,
-    absent,
-    absentConfirmed: absentDate === todayKey(),
+    absentByPeriod,
     presentedRolls: presentedRows.map((p) => p.roll_no),
     presentedStudents: Array.from(
       new Map(
@@ -108,19 +125,39 @@ export const getSessionData = createServerFn({ method: "GET" }).handler(async ()
       .map((q) => ({ roll_no: q.roll_no, name: nameOf(q.roll_no) }))
       .sort((a, b) => a.roll_no - b.roll_no),
   };
-});
+  });
 
-/** Persists today's absentees so a page refresh keeps the session intact. */
-export const saveAbsentees = createServerFn({ method: "POST" })
-  .inputValidator((data: unknown) => pickSchema.parse(data))
+/** Marks a student absent for this date and timetable period only. */
+export const markPeriodAbsent = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        roll_no: z.number().int().min(1).max(200),
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        period: z.number().int().min(1).max(20),
+      })
+      .parse(input),
+  )
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    await supabaseAdmin
+    const key = periodAbsenceSettingKey(data.date, data.period);
+    const { data: current, error: readError } = await supabaseAdmin
       .from("app_settings")
-      .upsert({ key: "absent_rolls", value: data.absent.join(",") });
-    await supabaseAdmin
+      .select("value")
+      .eq("key", key)
+      .maybeSingle();
+    if (readError) throw new Error(readError.message);
+    const rolls = new Set(
+      (current?.value ?? "")
+        .split(",")
+        .map(Number)
+        .filter((roll) => Number.isInteger(roll) && roll > 0),
+    );
+    rolls.add(data.roll_no);
+    const { error } = await supabaseAdmin
       .from("app_settings")
-      .upsert({ key: "absent_date", value: todayKey() });
+      .upsert({ key, value: Array.from(rolls).sort((a, b) => a - b).join(",") });
+    if (error) throw new Error(error.message);
     return { ok: true };
   });
 
@@ -135,6 +172,17 @@ export const pickNextRoll = createServerFn({ method: "POST" })
     const absent = new Set(data.absent);
 
     const { data: settings } = await supabaseAdmin.from("app_settings").select("*");
+    const topics = readStringArray(settings?.find((s) => s.key === "random_topics")?.value);
+    const availableTopics = readStringArray(
+      settings?.find((s) => s.key === "available_topics")?.value,
+    );
+    if (topics.length !== 55) {
+      return { ok: false as const, reason: "The admin must upload 55 random topics before spinning." };
+    }
+    const topicPool = availableTopics.length > 0 ? availableTopics : topics;
+    if (topicPool.length === 0) {
+      return { ok: false as const, reason: "No random topics are available. Upload a new topic list." };
+    }
     let cycle = Number(settings?.find((s) => s.key === "current_cycle")?.value ?? "1");
     const forced = Number(settings?.find((s) => s.key === "forced_roll")?.value || "0");
 
@@ -213,13 +261,45 @@ export const pickNextRoll = createServerFn({ method: "POST" })
     const kind: "original" | "repeat" =
       queued.has(chosen.roll_no) && presented.has(chosen.roll_no) ? "repeat" : "original";
 
-    return { ok: true as const, student: chosen, kind, cycle };
+    const topic = takeRandomTopic(topicPool).topic;
+    if (!topic) {
+      return { ok: false as const, reason: "No random topics are available. Upload a new topic list." };
+    }
+    return { ok: true as const, student: chosen, kind, cycle, topic };
   });
+
+/** Picks a topic for the re-presentation shortcut without consuming it yet. */
+export const pickRandomTopic = createServerFn({ method: "GET" }).handler(async () => {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data: settings } = await supabaseAdmin.from("app_settings").select("key, value");
+  const topics = readStringArray(settings?.find((s) => s.key === "random_topics")?.value);
+  if (topics.length !== 55) throw new Error("The admin must upload 55 random topics before spinning.");
+  const availableTopics = readStringArray(
+    settings?.find((s) => s.key === "available_topics")?.value,
+  );
+  const topic = takeRandomTopic(availableTopics.length > 0 ? availableTopics : topics).topic;
+  if (!topic) throw new Error("No random topics are available. Upload a new topic list.");
+  return { topic };
+});
 
 export const recordPresentation = createServerFn({ method: "POST" })
   .inputValidator((data: unknown) => recordSchema.parse(data))
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: settings, error: settingsError } = await supabaseAdmin
+      .from("app_settings")
+      .select("key, value")
+      .in("key", ["random_topics", "available_topics"]);
+    if (settingsError) throw new Error(settingsError.message);
+    const topics = readStringArray(settings?.find((s) => s.key === "random_topics")?.value);
+    const availableTopics = readStringArray(
+      settings?.find((s) => s.key === "available_topics")?.value,
+    );
+    if (topics.length !== 55) throw new Error("The admin must upload 55 random topics before spinning.");
+    const topicPool = availableTopics.length > 0 ? availableTopics : topics;
+    if (!topicPool.includes(data.topic)) {
+      throw new Error("That topic is no longer available. Spin again to receive another topic.");
+    }
     const { data: student } = await supabaseAdmin
       .from("students")
       .select("*")
@@ -232,7 +312,7 @@ export const recordPresentation = createServerFn({ method: "POST" })
       .insert({
         roll_no: data.roll_no,
         student_name: student.name,
-        topic: student.topic,
+        topic: data.topic,
         cycle: data.cycle,
         kind: data.kind,
         subject: data.subject,
@@ -242,6 +322,12 @@ export const recordPresentation = createServerFn({ method: "POST" })
       .select("id")
       .single();
     if (error) throw new Error(error.message);
+
+    const remainingTopics = topicPool.filter((topic) => topic !== data.topic);
+    const { error: poolError } = await supabaseAdmin
+      .from("app_settings")
+      .upsert({ key: "available_topics", value: JSON.stringify(remainingTopics) });
+    if (poolError) throw new Error(poolError.message);
 
     if (data.kind === "repeat") {
       await supabaseAdmin

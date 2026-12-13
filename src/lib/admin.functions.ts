@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getAdminSession, isAdmin, requireAdmin } from "./admin-session.server";
+import { RANDOM_TOPIC_COUNT, validateTopicList } from "./presento-rules";
 
 const studentSchema = z.object({
   roll_no: z.number().int().min(1).max(200),
@@ -89,6 +90,8 @@ export const adminData = createServerFn({ method: "GET" }).handler(async () => {
     forcedRoll: setting("forced_roll"),
     overrideDay: overrideRaw === "" ? null : Number(overrideRaw),
     defaultWeight: Number(setting("default_weight") || "100"),
+    topics: readStringArray(setting("random_topics")),
+    remainingTopics: readStringArray(setting("available_topics")).length,
     presented: (allCycles.data ?? [])
       .filter(
         (h) => h.cycle === Number(setting("current_cycle") || "1") && h.kind === "original",
@@ -97,6 +100,35 @@ export const adminData = createServerFn({ method: "GET" }).handler(async () => {
       .sort((a, b) => a.roll_no - b.roll_no),
   };
 });
+
+function readStringArray(value: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(value || "[]");
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Replaces the random-topic catalogue and resets the no-repeat assignment pool. */
+export const replaceRandomTopics = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) =>
+    z.object({ topics: z.array(z.string()).length(RANDOM_TOPIC_COUNT) }).parse(input),
+  )
+  .handler(async ({ data }) => {
+    await requireAdmin();
+    const validation = validateTopicList(data.topics);
+    if (validation.error) throw new Error(validation.error);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await supabaseAdmin.from("app_settings").upsert([
+      { key: "random_topics", value: JSON.stringify(validation.topics) },
+      { key: "available_topics", value: JSON.stringify(validation.topics) },
+    ]);
+    if (error) throw new Error(error.message);
+    return { count: validation.topics.length };
+  });
 
 /** Marks a student as already presented in the current cycle (removes them from the wheel). */
 export const markPresented = createServerFn({ method: "POST" })
