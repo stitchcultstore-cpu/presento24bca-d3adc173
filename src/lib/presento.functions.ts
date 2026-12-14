@@ -4,9 +4,7 @@ import { GRADE_RATING, REVIEW_GRADES } from "./review";
 import { periodAbsenceSettingKey, takeRandomTopic } from "./presento-rules";
 
 
-const pickSchema = z.object({
-  absent: z.array(z.number().int().min(1).max(200)).max(200),
-});
+const pickSchema = z.object({ absent: z.array(z.number().int().min(1).max(200)).max(200) });
 
 const recordSchema = z.object({
   roll_no: z.number().int().min(1).max(200),
@@ -179,8 +177,9 @@ export const pickNextRoll = createServerFn({ method: "POST" })
     if (topics.length !== 55) {
       return { ok: false as const, reason: "The admin must upload 55 random topics before spinning." };
     }
-    const topicPool = availableTopics.length > 0 ? availableTopics : topics;
-    if (topicPool.length === 0) {
+  const hasSavedPool = (settings ?? []).some((setting) => setting.key === "available_topics");
+  const topicPool = hasSavedPool ? availableTopics : topics;
+  if (topicPool.length === 0) {
       return { ok: false as const, reason: "No random topics are available. Upload a new topic list." };
     }
     let cycle = Number(settings?.find((s) => s.key === "current_cycle")?.value ?? "1");
@@ -277,7 +276,8 @@ export const pickRandomTopic = createServerFn({ method: "GET" }).handler(async (
   const availableTopics = readStringArray(
     settings?.find((s) => s.key === "available_topics")?.value,
   );
-  const topic = takeRandomTopic(availableTopics.length > 0 ? availableTopics : topics).topic;
+  const hasSavedPool = (settings ?? []).some((setting) => setting.key === "available_topics");
+  const topic = takeRandomTopic(hasSavedPool ? availableTopics : topics).topic;
   if (!topic) throw new Error("No random topics are available. Upload a new topic list.");
   return { topic };
 });
@@ -296,7 +296,8 @@ export const recordPresentation = createServerFn({ method: "POST" })
       settings?.find((s) => s.key === "available_topics")?.value,
     );
     if (topics.length !== 55) throw new Error("The admin must upload 55 random topics before spinning.");
-    const topicPool = availableTopics.length > 0 ? availableTopics : topics;
+    const hasSavedPool = (settings ?? []).some((setting) => setting.key === "available_topics");
+    const topicPool = hasSavedPool ? availableTopics : topics;
     if (!topicPool.includes(data.topic)) {
       throw new Error("That topic is no longer available. Spin again to receive another topic.");
     }

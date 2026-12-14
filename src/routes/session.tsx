@@ -13,14 +13,15 @@ import { PresentationScreen } from "@/components/PresentationScreen";
 import { ReviewForm } from "@/components/ReviewForm";
 import {
   getSessionData,
+  markPeriodAbsent,
   pickNextRoll,
+  pickRandomTopic,
   recordPresentation,
-  saveAbsentees,
-  setStudentTopic,
   submitReview,
 } from "@/lib/presento.functions";
 
 import type { ReviewGrade } from "@/lib/review";
+import { localDateString } from "@/lib/presento-rules";
 
 import { resolveCurrentSession } from "@/lib/timetable";
 
@@ -31,7 +32,7 @@ export const Route = createFileRoute("/session")({
       {
         name: "description",
         content:
-          "Mark absentees, spin the roll-number wheel, run the two-minute presentation timer and record the teacher review.",
+          "Spin the roll-number wheel, assign a random topic, give students preparation and presentation time, and record teacher reviews.",
       },
       { property: "og:title", content: "Presentation Session — Presento" },
       {
@@ -45,7 +46,7 @@ export const Route = createFileRoute("/session")({
   component: SessionPage,
 });
 
-type Stage = "absent" | "wheel" | "screen" | "review";
+type Stage = "wheel" | "screen" | "review";
 
 function RollList({
   title,
@@ -90,70 +91,6 @@ function RollList({
   );
 }
 
-function AbsenteeGrid({
-  rolls,
-  students,
-  absent,
-  presented,
-  repeat,
-  disabled,
-  onToggle,
-}: {
-  rolls: number[];
-  students: { roll_no: number; name: string }[];
-  absent: number[];
-  presented: Set<number>;
-  repeat: Set<number>;
-  disabled: boolean;
-  onToggle: (roll: number) => void;
-}) {
-  return (
-    <div
-      role="group"
-      aria-label="Absent roll numbers"
-      className="grid max-h-64 grid-cols-6 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-8 lg:grid-cols-10"
-    >
-      {rolls.map((r) => {
-        const isAbsent = absent.includes(r);
-        const hasPresented = presented.has(r);
-        const needsRepeat = repeat.has(r);
-        // Students who already presented cannot be added to the absent list.
-        const locked = hasPresented && !needsRepeat && !isAbsent;
-        const student = students.find((s) => s.roll_no === r);
-        const note = isAbsent
-          ? " · marked absent"
-          : hasPresented
-            ? needsRepeat
-              ? " · already presented, re-presentation pending"
-              : " · already presented"
-            : "";
-        return (
-          <button
-            key={r}
-            type="button"
-            aria-pressed={isAbsent}
-            disabled={disabled || locked}
-            title={student ? `${r} — ${student.name}${note}` : `${r}${note}`}
-            onClick={() => onToggle(r)}
-            className={
-              "inline-flex h-9 items-center justify-center rounded-md border text-xs font-medium tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-60 " +
-              (isAbsent
-                ? "border-destructive/60 bg-destructive/15 text-destructive"
-                : locked
-                  ? "border-border bg-muted text-muted-foreground line-through opacity-60"
-                  : needsRepeat
-                    ? "border-accent/50 bg-accent/10 text-foreground hover:border-accent"
-                    : "border-border bg-background text-foreground hover:border-primary/40 hover:bg-primary/10")
-            }
-          >
-            {r}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 function SessionPage() {
   const router = useRouter();
   const [now, setNow] = useState(() => new Date());
@@ -164,42 +101,31 @@ function SessionPage() {
 
   const fetchData = useServerFn(getSessionData);
   const pick = useServerFn(pickNextRoll);
+  const pickTopic = useServerFn(pickRandomTopic);
   const record = useServerFn(recordPresentation);
   const review = useServerFn(submitReview);
-  const persistAbsent = useServerFn(saveAbsentees);
-  const saveTopicFn = useServerFn(setStudentTopic);
+  const markAbsentFn = useServerFn(markPeriodAbsent);
+  const sessionDate = localDateString(now);
 
 
   const { data, refetch } = useQuery({
-    queryKey: ["session-data"],
-    queryFn: () => fetchData(),
+    queryKey: ["session-data", sessionDate],
+    queryFn: () => fetchData({ data: { date: sessionDate } }),
   });
 
-  const [stage, setStage] = useState<Stage>("absent");
-  const [absent, setAbsent] = useState<number[]>([]);
-  const [hydrated, setHydrated] = useState(false);
+  const [stage, setStage] = useState<Stage>("wheel");
   const [spinning, setSpinning] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const [selected, setSelected] = useState<{
     roll_no: number;
     name: string;
-    topic: string | null;
+    topic: string;
     photo_url: string | null;
   } | null>(null);
   const [kind, setKind] = useState<"original" | "repeat">("original");
   const [presentationId, setPresentationId] = useState<string | null>(null);
   const [timerRunning, setTimerRunning] = useState(false);
   const [durationSeconds, setDurationSeconds] = useState(0);
-
-  // Restore today's confirmed absentees so a refresh does not reset the session.
-  useEffect(() => {
-    if (!data || hydrated) return;
-    setHydrated(true);
-    if (data.absentConfirmed) {
-      setAbsent(data.absent);
-      setStage("wheel");
-    }
-  }, [data, hydrated]);
 
   const resolved = data
     ? resolveCurrentSession(data.timetable, now, data.overrideDay)
@@ -212,6 +138,7 @@ function SessionPage() {
   );
   const presented = new Set(data?.presentedRolls ?? []);
   const repeatRolls = new Set(data?.repeatQueue ?? []);
+  const absent = data?.absentByPeriod[String(entry?.period ?? "")] ?? [];
   const remaining = rolls.filter(
     (r) => !absent.includes(r) && (!presented.has(r) || repeatRolls.has(r)),
   ).length;
@@ -228,7 +155,7 @@ function SessionPage() {
   );
 
   const spin = useMutation({
-    mutationFn: async () => pick({ data: { absent } }),
+    mutationFn: async (excluded: number[] = absent) => pick({ data: { absent: excluded } }),
     onSuccess: async (result) => {
       if (!result.ok) {
         toast.error(result.reason);
@@ -237,28 +164,55 @@ function SessionPage() {
       setKind(result.kind);
       setRevealed(false);
       setSpinning(true);
-      setSelected(result.student);
+      setSelected({ ...result.student, topic: result.topic });
       setTimeout(async () => {
         setSpinning(false);
         setRevealed(true);
-        const created = await record({
-          data: {
-            roll_no: result.student.roll_no,
-            kind: result.kind,
-            cycle: result.cycle,
-            subject: entry?.subject ?? null,
-            teacher: entry?.teacher ?? null,
-            period: entry?.period ?? null,
-          },
-        });
-        setPresentationId(created.id);
-        setTimeout(() => {
-          setStage("screen");
-          setTimerRunning(true);
-        }, 1800);
       }, 4400);
     },
     onError: () => toast.error("Could not select a roll number."),
+  });
+
+  const startPresentation = useMutation({
+    mutationFn: async () => {
+      if (!selected || !data) throw new Error("Spin the wheel to select a student first.");
+      return record({
+        data: {
+          roll_no: selected.roll_no,
+          kind,
+          cycle: data.cycle,
+          subject: entry?.subject ?? null,
+          teacher: entry?.teacher ?? null,
+          period: entry?.period ?? null,
+          topic: selected.topic,
+        },
+      });
+    },
+    onSuccess: (created) => {
+      setPresentationId(created.id);
+      setDurationSeconds(0);
+      setTimerRunning(true);
+      setStage("screen");
+    },
+    onError: (error) =>
+      toast.error(error instanceof Error ? error.message : "Could not start this presentation."),
+  });
+
+  const markAbsent = useMutation({
+    mutationFn: async (roll_no: number) => {
+      if (!entry) throw new Error("No active class period.");
+      await markAbsentFn({ data: { roll_no, date: sessionDate, period: entry.period } });
+      return roll_no;
+    },
+    onSuccess: async (roll_no) => {
+      const excluded = Array.from(new Set([...absent, roll_no]));
+      setSelected(null);
+      setRevealed(false);
+      await refetch();
+      spin.mutate(excluded);
+    },
+    onError: (error) =>
+      toast.error(error instanceof Error ? error.message : "Could not mark the student absent."),
   });
 
   const saveReview = useMutation({
